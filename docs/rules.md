@@ -1,5 +1,31 @@
 # Rules for querying the warehouse
 
+## The tables
+
+The Gold layer of the Northline retail warehouse: one sales fact, a weekly aggregate and fifteen
+dimensions in the `GOLD` schema. `describe_table` lists their columns; this says what the database can't.
+
+- **`FCT_SALES`**: one row per completed sale or return line on a store ticket or web order; voided
+  lines and cancelled or pending orders are not in it. `TXN_ID` is the ticket or order, so one
+  transaction has several lines. `SRC_SYS_CD` is the sales system: `XSTORE` company stores, `NCR`
+  franchise stores, `OMS` web. All amounts are in US dollars, and sales start on 2024-01-01.
+- **Keys from the fact**: `DAY_KY` → `DIM_DAY`, `ITEM_KY` → `DIM_ITEM`, `LOCN_KY` → `DIM_LOCN`,
+  `WH_KY` → `DIM_WH` (the distribution centre that shipped a web line), `CUSTOMER_KY` → `DIM_CUSTOMER`.
+- **Calendar keys are readable dates**: `DAY_KY` YYYYMMDD, `WK_KY` the week's Monday as YYYYMMDD,
+  `MTH_KY` YYYYMM, `YR_KY` the year. `DIM_DAY` → `DIM_WEEK` and `DIM_DAY` → `DIM_MONTH` → `DIM_YEAR`.
+- **Product**: `DIM_ITEM` → `DIM_SUBCLASS` → `DIM_CLASS` → `DIM_DEPT`, joined on the `_KY` columns.
+  Names are in `ITEM_NM`, `SUBCLASS_NM`, `CLASS_NM`, `DEPT_NM`. `UOM_CD` is `EA` each or `CS` case.
+- **Organisation**: `DIM_LOCN` → `DIM_DISTRICT` → `DIM_REGION` → `DIM_AREA` → `DIM_CHAIN`, joined on
+  the `_KY` columns. `LOCN_ID` is the store number; `COMP_FLG` marks a comparable store.
+- **History**: `DIM_ITEM` (`BRAND_NM`, `SUBCLASS_KY`) and `DIM_LOCN` (`LOCN_TYP`, `DISTRICT_KY`) keep
+  one row per version, with `CURR_FLG`, `EFF_FROM_DT` and `EFF_TO_DT`. No other table keeps history.
+- **`-1` rows**: `WH_KY = -1` is a store sale, `CUSTOMER_KY = -1` a shopper outside the loyalty
+  programme, and `-1` in the product hierarchy an item whose hierarchy is unknown.
+- **Load columns**: `SRC_SYS_CD`, `BATCH_ID`, `REC_INS_TS` and `REC_UPDT_TS` record the load, not the
+  business; ignore them, except `SRC_SYS_CD` on `FCT_SALES`.
+
+## Rules
+
 Each rule comes with the reason, so you can tell when it applies.
 
 1. **Write Snowflake SQL and name tables with their schema.** Use `GOLD.FCT_SALES`, not `FCT_SALES`,
