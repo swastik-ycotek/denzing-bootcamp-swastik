@@ -78,5 +78,4 @@ Distribution centres that ship web orders: `WH_KY`, `WH_ID`, `WH_NM`, `STATE_CD`
 ## GOLD.DIM_CUSTOMER
 One row per loyalty customer, with no history: `CUSTOMER_KY` (surrogate), `CUSTOMER_ID` (such as
 `C0042`), `FULL_NM`, `EMAIL_ADDR`, `PHONE_NBR`, `TIER_CD` (`SILVER` or `GOLD`). `-1` is
-`Not a member`, for sales to shoppers outside the programme. `FULL_NM`, `EMAIL_ADDR` and
-`PHONE_NBR` are personal data.
+`Not a member`, for sales to shoppers outside the programme. .

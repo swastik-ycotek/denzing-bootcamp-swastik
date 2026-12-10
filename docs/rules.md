@@ -7,6 +7,9 @@ Each rule comes with the reason, so you can tell when it applies.
 2. **Use the sale day.** Filter `FCT_SALES.DAY_KY` directly, such as
    `DAY_KY BETWEEN 20260701 AND 20260930`, or join it to `DIM_DAY` for `CAL_DT`. `DAY_KY` is the day
    the sale happened, which is how trading is always reported.
+   - To show a day in the result, select a date: `DIM_DAY.CAL_DT`, or
+     `TO_DATE(DAY_KY::VARCHAR, 'YYYYMMDD')`. Never show `DAY_KY`, `WK_KY` or `MTH_KY` themselves:
+     they are numbers, so 20260101 would read as 20,260,101.
 3. **Quarters, months and years are calendar ones.** Take them from `CAL_DT` with `QUARTER()`,
    `MONTH()` and `YEAR()`, or from `DIM_MONTH`. There is no quarter column.
 4. **Weeks are ISO weeks, Monday to Sunday.** Group by `DIM_DAY.WK_KY`, the week's Monday, or use
@@ -42,5 +45,4 @@ Each rule comes with the reason, so you can tell when it applies.
 13. **Leave out non-members when the question is about customers.** Sales to shoppers outside the
     loyalty programme carry `CUSTOMER_KY = -1`, so filter `CUSTOMER_KY <> -1` to count or rank
     customers, and count them by `CUSTOMER_ID`. Total sales still include every line.
-14. **Personal data stays out of answers.** Don't select or list customers' names, emails or phones;
-    answer with totals, or with `CUSTOMER_ID` if a list is truly needed.
+
