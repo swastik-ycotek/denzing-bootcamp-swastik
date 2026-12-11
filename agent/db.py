@@ -8,7 +8,8 @@ from pathlib import Path
 import snowflake.connector
 
 ROOT = Path(__file__).resolve().parent.parent
-MAX_ROWS = 100
+MAX_ROWS = 50
+TIMEOUT_SECONDS = 10
 
 
 def plain(value):
@@ -30,7 +31,7 @@ def connect():
         warehouse=os.environ["SNOWFLAKE_WAREHOUSE"],
         database=os.environ["SNOWFLAKE_DATABASE"],
         schema=os.environ["SNOWFLAKE_SCHEMA"],
-        session_parameters={"QUERY_TAG": "retail-agent"},
+        session_parameters={"QUERY_TAG": "retail-agent", "STATEMENT_TIMEOUT_IN_SECONDS": TIMEOUT_SECONDS},
         enable_server_session_keep_alive_auto_detection=False,
     )
 

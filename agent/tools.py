@@ -21,24 +21,16 @@ def reply(summary: str, payload: object) -> dict:
     return {"content": [{"type": "text", "text": f"{summary}\n{json.dumps(payload, ensure_ascii=False)}"}]}
 
 
-def error(message: str, hint: str) -> dict:
-    """Return an error Claude can act on: what went wrong, and what to try instead."""
-    return {"content": [{"type": "text", "text": f"Error: {message}\nHint: {hint}"}], "is_error": True}
+def error(message: str, hint: str | None = None) -> dict:
+    """Return an error Claude can act on: what went wrong, and what to try instead when the message alone doesn't say."""
+    text = f"Error: {message}" + (f"\nHint: {hint}" if hint else "")
+    return {"content": [{"type": "text", "text": text}], "is_error": True}
 
 
 def plain_name(value: str) -> str | None:
     """Turn `gold.dim_item` or `DIM_ITEM` into DIM_ITEM, or None when it isn't a plain name."""
     name = value.strip().upper().removeprefix("GOLD.")
     return name if PLAIN_NAME.match(name) else None
-
-
-def sql_error(problem: snowflake.connector.Error) -> dict:
-    message = " ".join(str(problem.msg).split())
-    if problem.errno == 904:
-        return error(message, "A column name is wrong. describe_table with the table shows its real columns.")
-    if problem.errno == 2003:
-        return error(message, "A table name is wrong. Call describe_table with no table to list the tables.")
-    return error(message, "Check the SQL against describe_table and the query rules, then try again.")
 
 
 async def run(sql: str) -> list[dict]:
@@ -92,7 +84,7 @@ def make_tools(turn: Answer) -> list:
         try:
             rows = await run(f"SELECT DISTINCT {column} AS value FROM GOLD.{table} WHERE {column} IS NOT NULL ORDER BY 1 LIMIT 20")
         except snowflake.connector.Error as problem:
-            return sql_error(problem)
+            return error(problem.msg)
         values = [row["value"] for row in rows]
         return reply(f"{len(values)} values", values)
 
@@ -103,7 +95,7 @@ def make_tools(turn: Answer) -> list:
         "fetching raw rows. Run as many queries as you need, but set show to true on the one query whose rows "
         "answer the question: only those rows are displayed as the table under the answer. Leave show out for "
         "lookups and checks, such as the latest sale day or a label's spelling. A failed query returns Snowflake's "
-        "error and a hint on what to check.",
+        "error.",
         {
             "type": "object",
             "properties": {
@@ -118,7 +110,7 @@ def make_tools(turn: Answer) -> list:
         try:
             rows = await run(args["sql"])
         except snowflake.connector.Error as problem:
-            return sql_error(problem)
+            return error(problem.msg)
         if args.get("show"):
             # New rows would no longer match a chart drawn from the old ones.
             turn.rows, turn.chart = rows, None
@@ -184,4 +176,33 @@ def make_tools(turn: Answer) -> list:
             turn.definitions.append(citation)
         return reply(args["name"].strip(), "shown under the answer")
 
-    return [describe_table, sample_values, run_query, show_chart, cite_metric]
+    @tool(
+        "ask_user",
+        "Ask the manager a short clarifying question with 2 or 3 choices, when the question could mean different "
+        "things. The choices show as buttons, and a click sends that choice as a brand new question with no memory "
+        "of this one, so each choice must be a complete question on its own, naming the metric and the period. "
+        "Then end your turn with the clarifying question as your reply.",
+        {
+            "type": "object",
+            "properties": {
+                "question": {"type": "string", "description": "The clarifying question"},
+                "choices": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "minItems": 2,
+                    "maxItems": 3,
+                    "description": "2 or 3 complete questions, such as: What were net sales in Q4 2026 so far?",
+                },
+            },
+            "required": ["question", "choices"],
+        },
+        READ_ONLY,
+    )
+    async def ask_user(args):
+        turn.choices = [str(choice).strip() for choice in args["choices"]][:3]
+        return reply(
+            f"{len(turn.choices)} choices shown",
+            "End your turn now. Reply with only the clarifying question; the choices already show as buttons.",
+        )
+
+    return [describe_table, sample_values, run_query, show_chart, cite_metric, ask_user]

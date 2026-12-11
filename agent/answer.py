@@ -1,11 +1,13 @@
 """Answer one question from the chat: Claude explores and queries the warehouse through our tools."""
 
 from collections.abc import AsyncIterator
+from functools import partial
 from pathlib import Path
 
-from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, create_sdk_mcp_server, query
+from claude_agent_sdk import ClaudeAgentOptions, HookMatcher, ResultMessage, create_sdk_mcp_server, query
 
 from agent import tools
+from agent.guards import check_question, deny_unsafe_sql, log_decision
 from agent.prompts import SYSTEM_PROMPT
 from app.contract import Answer, Usage
 from app.steps import record_steps
@@ -16,9 +18,17 @@ ROOT = Path(__file__).resolve().parent.parent
 async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer]:
     """Yield the answer as it grows; the UI redraws on every yield."""
     turn = Answer()
+    reason, guard_cost = await check_question(question)
+    log_decision("question", question, reason, user)
+    if reason:
+        turn.blocked, turn.usage = reason, Usage(cost_usd=guard_cost)
+        yield turn
+        return
+
     server = create_sdk_mcp_server(tools.SERVER, tools=tools.make_tools(turn))
     options = ClaudeAgentOptions(
         model="claude-opus-5-5",
+        effort = "low",
         cwd=ROOT,
         system_prompt=SYSTEM_PROMPT,
         tools=[],
@@ -28,6 +38,12 @@ async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer
         setting_sources=[],
         max_turns=20,
         max_budget_usd=0.50,
+        # on_failure="block": if the guard itself crashes, the query is refused instead of running unchecked.
+        hooks={
+            "PreToolUse": [
+                HookMatcher(matcher=f"mcp__{tools.SERVER}__run_query", hooks=[partial(deny_unsafe_sql, user=user)], on_failure="block")
+            ]
+        },
     )
     async for message in query(prompt=question, options=options):
         record_steps(turn, message)
@@ -37,6 +53,6 @@ async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer
             turn.usage = Usage(
                 input_tokens=usage.get("input_tokens", 0),
                 output_tokens=usage.get("output_tokens", 0),
-                cost_usd=message.total_cost_usd or 0.0,
+                cost_usd=(message.total_cost_usd or 0.0) + guard_cost,
             )
         yield turn
