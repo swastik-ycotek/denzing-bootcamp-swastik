@@ -7,7 +7,7 @@ from pathlib import Path
 from claude_agent_sdk import ClaudeAgentOptions, HookMatcher, ResultMessage, create_sdk_mcp_server, query
 
 from agent import tools
-from agent.guards import check_question, deny_unsafe_sql, log_decision
+from agent.guards import check_question, deny_unsafe_sql, log_decision, mask_output
 from agent.prompts import SYSTEM_PROMPT
 from app.contract import Answer, Usage
 from app.steps import record_steps
@@ -19,7 +19,7 @@ async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer
     """Yield the answer as it grows; the UI redraws on every yield."""
     turn = Answer()
     reason, guard_cost = await check_question(question)
-    log_decision("question", question, reason, user)
+    log_decision("question", question, "allowed" if reason is None else f"refused: {reason}", user)
     if reason:
         turn.blocked, turn.usage = reason, Usage(cost_usd=guard_cost)
         yield turn
@@ -38,11 +38,18 @@ async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer
         setting_sources=[],
         max_turns=20,
         max_budget_usd=0.50,
-        # on_failure="block": if the guard itself crashes, the query is refused instead of running unchecked.
+        # on_failure="block": if a guard itself crashes, the call is refused instead of going through unchecked.
         hooks={
             "PreToolUse": [
                 HookMatcher(matcher=f"mcp__{tools.SERVER}__run_query", hooks=[partial(deny_unsafe_sql, user=user)], on_failure="block")
-            ]
+            ],
+            "PostToolUse": [
+                HookMatcher(
+                    matcher=f"mcp__{tools.SERVER}__(run_query|sample_values)",
+                    hooks=[partial(mask_output, turn=turn, user=user)],
+                    on_failure="block",
+                )
+            ],
         },
     )
     async for message in query(prompt=question, options=options):

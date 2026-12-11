@@ -9,6 +9,7 @@ import snowflake.connector
 from claude_agent_sdk import ToolAnnotations, tool
 
 from agent import db
+from agent.guards import mask_text
 from app.contract import Answer, Chart
 
 SERVER = "warehouse"
@@ -23,7 +24,8 @@ def reply(summary: str, payload: object) -> dict:
 
 def error(message: str, hint: str | None = None) -> dict:
     """Return an error Claude can act on: what went wrong, and what to try instead when the message alone doesn't say."""
-    text = f"Error: {message}" + (f"\nHint: {hint}" if hint else "")
+    # Failed calls skip the PostToolUse mask, and Snowflake can quote a value back in its message.
+    text = f"Error: {mask_text(message)}" + (f"\nHint: {hint}" if hint else "")
     return {"content": [{"type": "text", "text": text}], "is_error": True}
 
 

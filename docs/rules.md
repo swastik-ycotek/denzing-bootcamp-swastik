@@ -11,6 +11,9 @@ dimensions in the `GOLD` schema. `describe_table` lists their columns; this says
   franchise stores, `OMS` web. All amounts are in US dollars, and sales start on 2024-01-01.
 - **Keys from the fact**: `DAY_KY` → `DIM_DAY`, `ITEM_KY` → `DIM_ITEM`, `LOCN_KY` → `DIM_LOCN`,
   `WH_KY` → `DIM_WH` (the distribution centre that shipped a web line), `CUSTOMER_KY` → `DIM_CUSTOMER`.
+- **Customers**: `DIM_CUSTOMER` has one row per loyalty customer, with `CUSTOMER_ID` (such as `C0042`)
+  and `TIER_CD` (`SILVER` or `GOLD`). `FULL_NM`, `EMAIL_ADDR` and `PHONE_NBR` are personal data, and
+  the warehouse returns them masked as `[NAME]`, `[EMAIL]` and `[PHONE]`.
 - **Calendar keys are readable dates**: `DAY_KY` YYYYMMDD, `WK_KY` the week's Monday as YYYYMMDD,
   `MTH_KY` YYYYMM, `YR_KY` the year. `DIM_DAY` → `DIM_WEEK` and `DIM_DAY` → `DIM_MONTH` → `DIM_YEAR`.
 - **Product**: `DIM_ITEM` → `DIM_SUBCLASS` → `DIM_CLASS` → `DIM_DEPT`, joined on the `_KY` columns.
@@ -71,4 +74,7 @@ Each rule comes with the reason, so you can tell when it applies.
 13. **Leave out non-members when the question is about customers.** Sales to shoppers outside the
     loyalty programme carry `CUSTOMER_KY = -1`, so filter `CUSTOMER_KY <> -1` to count or rank
     customers, and count them by `CUSTOMER_ID`. Total sales still include every line.
+14. **Personal data comes back masked.** Customers' names, emails and phones arrive as `[NAME]`,
+    `[EMAIL]` and `[PHONE]`, on purpose: never try to get the real values another way. To point at a
+    customer, use `CUSTOMER_ID`.
 

@@ -39,3 +39,15 @@ to a read-only role on it, using `host.docker.internal` for a database on your m
 restart. For day 6, `WAREHOUSE_ADMIN_URL=… just customers` adds loyalty customers to it.
 
 Each day's finished result lives on the `day-NN` branch, published after that day's check.
+
+## What masking misses
+
+Customer names, emails and phones are masked in four places: Snowflake masking policies on
+`DIM_CUSTOMER` for the agent's role, the PostToolUse hook (personal columns by name, emails by
+pattern), Snowflake error text, and the decision log. The input guard refuses requests for contact
+details before the agent runs. These gaps remain:
+
+- **Phones in free text.** There is no phone pattern, on purpose: formats differ by country, and a
+  loose pattern masks ids and dates. A phone typed into a question lands in the decision log as typed.
+- **Names in free text.** No pattern can tell a name from other text, so a name typed into a
+  question is logged as typed.
