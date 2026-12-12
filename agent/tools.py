@@ -86,7 +86,7 @@ def make_tools(turn: Answer) -> list:
         try:
             rows = await run(f"SELECT DISTINCT {column} AS value FROM GOLD.{table} WHERE {column} IS NOT NULL ORDER BY 1 LIMIT 20")
         except snowflake.connector.Error as problem:
-            return error(problem.msg)
+            return error(problem.msg if "snowflake" in problem.msg.lower() else f"Snowflake: {problem.msg}")
         values = [row["value"] for row in rows]
         return reply(f"{len(values)} values", values)
 
@@ -97,7 +97,8 @@ def make_tools(turn: Answer) -> list:
         "fetching raw rows. Run as many queries as you need, but set show to true on the one query whose rows "
         "answer the question: only those rows are displayed as the table under the answer. Leave show out for "
         "lookups and checks, such as the latest sale day or a label's spelling. A failed query returns Snowflake's "
-        "error.",
+        f"own error message. A query is stopped after {db.TIMEOUT_SECONDS} seconds: if one times out, don't run it "
+        "again, aggregate more in SQL or narrow the period.",
         {
             "type": "object",
             "properties": {
@@ -112,7 +113,7 @@ def make_tools(turn: Answer) -> list:
         try:
             rows = await run(args["sql"])
         except snowflake.connector.Error as problem:
-            return error(problem.msg)
+            return error(problem.msg if "snowflake" in problem.msg.lower() else f"Snowflake: {problem.msg}")
         if args.get("show"):
             # New rows would no longer match a chart drawn from the old ones.
             turn.rows, turn.chart = rows, None

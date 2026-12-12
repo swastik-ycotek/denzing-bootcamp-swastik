@@ -9,6 +9,7 @@ from claude_agent_sdk import ClaudeAgentOptions, HookMatcher, ResultMessage, cre
 from agent import tools
 from agent.guards import check_question, deny_unsafe_sql, log_decision, mask_output
 from agent.prompts import SYSTEM_PROMPT
+from agent.subagent import SUBAGENTS
 from app.contract import Answer, Usage
 from app.steps import record_steps
 
@@ -31,9 +32,12 @@ async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer
         effort = "low",
         cwd=ROOT,
         system_prompt=SYSTEM_PROMPT,
-        tools=[],
+        tools=["Agent"],
+        agents=SUBAGENTS,
+        # Without this the writer runs in the background, and the main agent writes the report itself.
+        env={"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"},
         mcp_servers={tools.SERVER: server},
-        allowed_tools=[f"mcp__{tools.SERVER}__*"],
+        allowed_tools=["Agent", f"mcp__{tools.SERVER}__*"],
         permission_mode="dontAsk",
         setting_sources=[],
         max_turns=20,
