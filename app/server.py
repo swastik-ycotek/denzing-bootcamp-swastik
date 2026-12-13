@@ -6,7 +6,7 @@ from typing import Annotated
 
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from agent import history
 from agent.answer import answer
@@ -18,10 +18,18 @@ RELOAD_SCRIPT = '<script>new EventSource("/dev/reload").onmessage = () => locati
 app = FastAPI(title="Retail agent")
 
 
+class Fork(BaseModel):
+    """Start this chat from the first `keep` turns of another."""
+
+    chat_id: str
+    keep: int = Field(ge=1)
+
+
 class Question(BaseModel):
     question: str
     chat_id: str
     user: str
+    fork: Fork | None = None
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -32,6 +40,12 @@ def page() -> str:
 
 @app.post("/api/ask")
 async def ask(body: Question) -> StreamingResponse:
+    if body.fork:
+        try:
+            history.fork(body.chat_id, body.user, body.fork.chat_id, body.fork.keep)
+        except NotOwner:
+            raise HTTPException(404, "chat not found")
+
     async def events():
         async for snapshot in answer(body.question, body.chat_id, body.user):
             yield f"data: {snapshot.model_dump_json()}\n\n"

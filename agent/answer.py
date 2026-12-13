@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator
 from functools import partial
 from pathlib import Path
 
-from claude_agent_sdk import ClaudeAgentOptions, HookMatcher, ResultMessage, create_sdk_mcp_server, query
+from claude_agent_sdk import AssistantMessage, ClaudeAgentOptions, HookMatcher, ResultMessage, create_sdk_mcp_server, query
 
 from agent import db, history, session, tools
 from agent.guards import check_question, deny_unsafe_sql, log_decision, mask_output
@@ -23,7 +23,7 @@ async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer
     (reason, guard_cost), loaded_at = await asyncio.gather(check_question(question), asyncio.to_thread(db.loaded_at))
     if reason is None:
         try:
-            session_id, spent, note = session.lookup(chat_id, user, loaded_at)
+            session_id, fork_at, spent, note = session.lookup(chat_id, user, loaded_at)
         except session.NotOwner:
             reason = "this chat was not found"
     log_decision("question", question, "allowed" if reason is None else f"refused: {reason}", user)
@@ -35,6 +35,8 @@ async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer
     server = create_sdk_mcp_server(tools.SERVER, tools=tools.make_tools(turn))
     options = ClaudeAgentOptions(
         resume=session_id,
+        fork_session=bool(fork_at),
+        resume_session_at=fork_at,
         model="claude-opus-5-5",
         effort = "low",
         cwd=ROOT,
@@ -63,8 +65,11 @@ async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer
             ],
         },
     )
+    message_id = None
     async for message in query(prompt=question, options=options):
         record_steps(turn, message)
+        if isinstance(message, AssistantMessage) and not message.parent_tool_use_id:
+            message_id = message.uuid
         if isinstance(message, ResultMessage):
             usage, total = message.usage or {}, message.total_cost_usd or 0.0
             text = message.result or f"I stopped before finishing ({message.subtype})."
@@ -76,5 +81,6 @@ async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer
                 cost_usd=total - spent + guard_cost,
             )
             session.save(chat_id, user, loaded_at, message.session_id, total)
-            history.add(chat_id, question, turn)
+            point = {"session_id": message.session_id, "message_id": message_id, "loaded_at": loaded_at}
+            history.add(chat_id, question, turn, point if message_id else None)
         yield turn

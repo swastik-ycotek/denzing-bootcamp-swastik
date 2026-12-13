@@ -77,6 +77,17 @@ main { max-width: 820px; margin: 0 auto; padding: 32px 20px 180px; }
   margin-left: auto; width: fit-content; max-width: 80%; background: var(--tint);
   padding: 10px 16px; border-radius: 16px 16px 4px 16px; overflow-wrap: anywhere;
 }
+/* The fork button waits beside a question until the pointer or the keyboard reaches it; touch screens always show it. */
+.ask { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+.ask .q { margin-left: 0; }
+.fork {
+  display: grid; place-items: center; width: 32px; height: 32px; flex: none; padding: 0; border: 0; border-radius: 50%;
+  background: none; color: var(--ink-faint); cursor: pointer; opacity: 0; transition: opacity 0.15s;
+}
+.ask:hover .fork, .fork:focus-visible { opacity: 1; }
+.fork:hover { background: var(--tint); color: var(--accent); }
+@media (hover: none) { .fork { opacity: 1; } }
+.forked { margin: 34px 0 0; padding-top: 12px; border-top: 1px dashed var(--line); font-size: 14px; color: var(--ink-faint); }
 .a { margin-top: 18px; display: grid; gap: 14px; }
 
 /* Trail of steps */
@@ -281,7 +292,7 @@ textarea::placeholder { color: var(--ink-faint); }
 <script>
 const $ = (id) => document.getElementById(id);
 const chat = $("chat"), input = $("input"), send = $("send"), msglist = $("msglist");
-let busy = false, turns = 0, current = null;
+let busy = false, turns = 0, current = null, fork = null;
 
 /** Start a chat id that this tab remembers across reloads until New chat is pressed. */
 function freshChatId() {
@@ -493,6 +504,7 @@ function draw(node, ans, live, elapsed) {
 }
 
 chat.addEventListener("click", (e) => {
+  if (e.target.closest(".fork")) { forkChat(e.target.closest(".turn")); return; }
   const turn = e.target.closest(".a");
   if (!turn) return;
   const step = e.target.closest(".stepbtn");
@@ -524,9 +536,10 @@ function showEmpty() {
 async function* liveAnswers(question, signal) {
   const res = await fetch("/api/ask", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ question, chat_id: chatId, user }), signal,
+    body: JSON.stringify({ question, chat_id: chatId, user, fork }), signal,
   });
   if (!res.ok) throw new Error(`The server answered ${res.status} ${res.statusText}. Check the terminal running the app for the error, then ask again.`);
+  fork = null;
   const reader = res.body.getReader(), decoder = new TextDecoder();
   let buffer = "";
   for (;;) {
@@ -627,7 +640,7 @@ function markChat() {
 
 /** Leave the current chat, stopping any answer still on its way. */
 function leaveChat() {
-  current?.abort(); current = null; busy = false;
+  current?.abort(); current = null; busy = false; fork = null;
   turns = 0; showEmpty(); clearLog(); syncSend();
 }
 
@@ -641,7 +654,11 @@ async function openChat(id) {
     const entries = await saved(`/api/chats/${encodeURIComponent(id)}`);
     if (chatId !== id || busy) return;
     chat.innerHTML = "";
-    for (const { question, answer } of entries) draw(addTurn(question), answer, false, 0);
+    for (const { question, answer, point } of entries) {
+      const node = addTurn(question);
+      draw(node, answer, false, 0);
+      node.parentElement.dataset.saved = point ? "forkable" : "old";
+    }
     turns = entries.length;
     chat.lastElementChild?.scrollIntoView({ block: "start" });
   } catch (err) {
@@ -649,11 +666,33 @@ async function openChat(id) {
   }
 }
 
+const savedTurns = () => [...chat.querySelectorAll(".turn[data-saved]")];
+const FORK = `<button type="button" class="fork" title="Fork the chat from here" aria-label="Fork the chat from this message">
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5" r="2.5"/><circle cx="18" cy="5" r="2.5"/><circle cx="12" cy="19" r="2.5"/><path d="M6 7.5v1.5a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V7.5M12 12v4.5"/></svg></button>`;
+
+/** Go back to just before a question, in a new chat with the question ready to edit; the fork is made when it is sent. */
+function forkChat(turn) {
+  const kept = savedTurns().filter((t) => t.compareDocumentPosition(turn) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const text = turn.querySelector(".q").textContent, source = fork?.chat_id ?? chatId;
+  leaveChat();
+  chatId = freshChatId(); markChat();
+  if (kept.length) {
+    fork = { chat_id: source, keep: kept.length };
+    turns = kept.length;
+    chat.replaceChildren(...kept);
+    chat.insertAdjacentHTML("beforeend", `<p class="forked">Forked here into a new chat. The original stays in your history.</p>`);
+  }
+  input.value = text; resize(); syncSend(); input.focus();
+  scrollTo(0, document.body.scrollHeight);
+}
+
 /** Add a question to the page, and return the empty space for its answer. */
 function addTurn(question) {
   const turn = document.createElement("section");
   turn.className = "turn";
-  turn.innerHTML = `<div class="q">${escapeHtml(question)}</div><div class="a"></div>`;
+  // Answers saved before forking existed don't say where their session can be forked.
+  const forkable = savedTurns().at(-1)?.dataset.saved !== "old";
+  turn.innerHTML = `<div class="ask">${forkable ? FORK : ""}<div class="q">${escapeHtml(question)}</div></div><div class="a"></div>`;
   chat.appendChild(turn);
   return turn.querySelector(".a");
 }
@@ -679,6 +718,7 @@ async function ask(question) {
     }
     if (!last) throw new Error("No answer came back. Check the terminal running the app for the error, then ask again.");
     draw(node, last, false, performance.now() - started);
+    if (last.text) node.parentElement.dataset.saved = "forkable";
     $("status").textContent = last.blocked ? "Not answered." : "Answer ready.";
     listChats();
   } catch (err) {
