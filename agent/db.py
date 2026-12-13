@@ -42,3 +42,8 @@ def run(sql: str) -> list[dict]:
         cur.execute(sql)
         columns = [c.name.lower() for c in cur.description]
         return [dict(zip(columns, map(plain, row))) for row in cur.fetchmany(MAX_ROWS)]
+
+
+def loaded_at() -> str:
+    """Return when any GOLD table last changed, which moves every time the data is loaded."""
+    return run("SELECT MAX(last_altered) AS loaded_at FROM INFORMATION_SCHEMA.TABLES WHERE table_schema = 'GOLD'")[0]["loaded_at"]

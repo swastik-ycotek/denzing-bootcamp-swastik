@@ -150,6 +150,8 @@ async def check_question(question: str) -> tuple[str | None, float]:
         setting_sources=[],
         max_budget_usd=0.05,
         output_format={"type": "json_schema", "schema": LABEL},
+        # Nothing resumes this call, so don't save a transcript of it.
+        extra_args={"no-session-persistence": None},
     )
     label, cost = None, 0.0
     try:

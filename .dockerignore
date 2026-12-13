@@ -1,7 +1,7 @@
 .git
 .venv
 .env
-.sessions.json
+sessions
 logs
 **/__pycache__
 .pytest_cache

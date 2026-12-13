@@ -182,8 +182,8 @@ def make_tools(turn: Answer) -> list:
     @tool(
         "ask_user",
         "Ask the manager a short clarifying question with 2 or 3 choices, when the question could mean different "
-        "things. The choices show as buttons, and a click sends that choice as a brand new question with no memory "
-        "of this one, so each choice must be a complete question on its own, naming the metric and the period. "
+        "things. The choices show as buttons, and a click sends that choice as the manager's next question, so each "
+        "choice must be a complete question on its own, naming the metric and the period. "
         "Then end your turn with the clarifying question as your reply.",
         {
             "type": "object",

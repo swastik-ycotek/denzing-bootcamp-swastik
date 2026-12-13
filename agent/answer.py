@@ -1,12 +1,13 @@
 """Answer one question from the chat: Claude explores and queries the warehouse through our tools."""
 
+import asyncio
 from collections.abc import AsyncIterator
 from functools import partial
 from pathlib import Path
 
 from claude_agent_sdk import ClaudeAgentOptions, HookMatcher, ResultMessage, create_sdk_mcp_server, query
 
-from agent import tools
+from agent import db, session, tools
 from agent.guards import check_question, deny_unsafe_sql, log_decision, mask_output
 from agent.prompts import SYSTEM_PROMPT
 from agent.subagent import SUBAGENTS
@@ -19,7 +20,12 @@ ROOT = Path(__file__).resolve().parent.parent
 async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer]:
     """Yield the answer as it grows; the UI redraws on every yield."""
     turn = Answer()
-    reason, guard_cost = await check_question(question)
+    (reason, guard_cost), loaded_at = await asyncio.gather(check_question(question), asyncio.to_thread(db.loaded_at))
+    if reason is None:
+        try:
+            session_id, spent, note = session.lookup(chat_id, user, loaded_at)
+        except session.NotOwner:
+            reason = "this chat was not found"
     log_decision("question", question, "allowed" if reason is None else f"refused: {reason}", user)
     if reason:
         turn.blocked, turn.usage = reason, Usage(cost_usd=guard_cost)
@@ -28,6 +34,7 @@ async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer
 
     server = create_sdk_mcp_server(tools.SERVER, tools=tools.make_tools(turn))
     options = ClaudeAgentOptions(
+        resume=session_id,
         model="claude-opus-5-5",
         effort = "low",
         cwd=ROOT,
@@ -35,7 +42,7 @@ async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer
         tools=["Agent"],
         agents=SUBAGENTS,
         # Without this the writer runs in the background, and the main agent writes the report itself.
-        env={"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"},
+        env={"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1", "CLAUDE_CONFIG_DIR": str(session.SESSION_STORE)},
         mcp_servers={tools.SERVER: server},
         allowed_tools=["Agent", f"mcp__{tools.SERVER}__*"],
         permission_mode="dontAsk",
@@ -59,11 +66,14 @@ async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer
     async for message in query(prompt=question, options=options):
         record_steps(turn, message)
         if isinstance(message, ResultMessage):
-            usage = message.usage or {}
-            turn.text = message.result or f"I stopped before finishing ({message.subtype})."
+            usage, total = message.usage or {}, message.total_cost_usd or 0.0
+            text = message.result or f"I stopped before finishing ({message.subtype})."
+            turn.text = f"{note}\n\n{text}" if note else text
             turn.usage = Usage(
                 input_tokens=usage.get("input_tokens", 0),
                 output_tokens=usage.get("output_tokens", 0),
-                cost_usd=(message.total_cost_usd or 0.0) + guard_cost,
+                # A resumed session reports its running total, so take off what earlier questions cost.
+                cost_usd=total - spent + guard_cost,
             )
+            session.save(chat_id, user, loaded_at, message.session_id, total)
         yield turn
