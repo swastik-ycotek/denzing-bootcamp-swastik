@@ -16,7 +16,8 @@ class NotOwner(Exception):
 
 
 def load() -> dict:
-    return json.loads(STORE.read_text(encoding="utf-8")) if STORE.exists() else {}
+    text = STORE.read_text(encoding="utf-8") if STORE.exists() else ""
+    return json.loads(text) if text.strip() else {}
 
 
 def save(chat_id: str, user: str, loaded_at: str, session_id: str, spent: float) -> None:

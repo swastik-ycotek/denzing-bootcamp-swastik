@@ -2,12 +2,15 @@
 
 import os
 from pathlib import Path
+from typing import Annotated
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel
 
+from agent import history
 from agent.answer import answer
+from agent.session import NotOwner
 
 STATIC = Path(__file__).resolve().parent / "static"
 LIVE_RELOAD = os.environ.get("LIVE_RELOAD") == "1"
@@ -35,6 +38,19 @@ async def ask(body: Question) -> StreamingResponse:
         yield "event: done\ndata: {}\n\n"
 
     return StreamingResponse(events(), media_type="text/event-stream")
+
+
+@app.get("/api/chats")
+def chats(x_user: Annotated[str, Header()]) -> list[dict]:
+    return history.chats(x_user)
+
+
+@app.get("/api/chats/{chat_id}")
+def chat(chat_id: str, x_user: Annotated[str, Header()]) -> list[dict]:
+    try:
+        return history.turns(chat_id, x_user)
+    except NotOwner:
+        raise HTTPException(404, "chat not found")
 
 
 if LIVE_RELOAD:

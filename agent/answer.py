@@ -7,7 +7,7 @@ from pathlib import Path
 
 from claude_agent_sdk import ClaudeAgentOptions, HookMatcher, ResultMessage, create_sdk_mcp_server, query
 
-from agent import db, session, tools
+from agent import db, history, session, tools
 from agent.guards import check_question, deny_unsafe_sql, log_decision, mask_output
 from agent.prompts import SYSTEM_PROMPT
 from agent.subagent import SUBAGENTS
@@ -76,4 +76,5 @@ async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer
                 cost_usd=total - spent + guard_cost,
             )
             session.save(chat_id, user, loaded_at, message.session_id, total)
+            history.add(chat_id, question, turn)
         yield turn
