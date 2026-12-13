@@ -122,10 +122,11 @@ def make_tools(turn: Answer) -> list:
 
     @tool(
         "show_chart",
-        "Optional: when a picture would help the manager, draw a chart above the table under the answer. The chart "
-        "always uses the rows of the run_query call marked show=true, so x and y must be columns of those rows, "
-        "and that query must run first. Only for 3 or more rows over time or across categories, never for a single "
-        "number; sort that query by the x column, because the chart draws the rows in order.",
+        "Draw a chart above the table under the answer. Use it whenever 3 or more rows show a trend over time, a "
+        "ranking or a comparison across categories; never for a single number. The chart always uses the "
+        "rows of the run_query call marked show=true, so x and y must be columns of those rows, and that query must "
+        "run first. The chart draws the rows in order, so sort that query by time for a line, and largest first for "
+        "a bar.",
         {
             "type": "object",
             "properties": {
