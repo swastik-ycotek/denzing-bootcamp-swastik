@@ -19,7 +19,7 @@ def file(chat_id: str) -> Path:
 def add(chat_id: str, question: str, turn: Answer, point: dict | None) -> None:
     """Append one question and its finished answer, with the point in the session where a fork can leave."""
     HISTORY.mkdir(parents=True, exist_ok=True)
-    entry = {"question": question, "answer": turn.model_dump(mode="json", exclude={"messages"}), "point": point}
+    entry = {"question": question, "answer": turn.model_dump(mode="json"), "point": point}
     with file(chat_id).open("a", encoding="utf-8") as chat:
         chat.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
@@ -54,4 +54,6 @@ def fork(chat_id: str, user: str, source: str, keep: int) -> None:
     file(chat_id).write_text("".join(json.dumps(turn, ensure_ascii=False) + "\n" for turn in kept), encoding="utf-8")
     # A fork's running cost carries on from the session it leaves, which may belong to an earlier chat than the source.
     spent = max((s["spent"] for s in sessions.values() if s["session_id"] == point["session_id"]), default=0.0)
-    session.save(chat_id, user, point["loaded_at"], point["session_id"], spent, point["message_id"])
+    # Answers saved before their point had a cost only know the page's costs, which include the question checks.
+    skipped = spent - point.get("spent", sum(turn["answer"]["usage"]["cost_usd"] for turn in kept))
+    session.save(chat_id, user, point["loaded_at"], point["session_id"], spent, skipped, point["message_id"])

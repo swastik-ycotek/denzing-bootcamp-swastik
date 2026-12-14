@@ -23,7 +23,7 @@ async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer
     (reason, guard_cost), loaded_at = await asyncio.gather(check_question(question), asyncio.to_thread(db.loaded_at))
     if reason is None:
         try:
-            session_id, fork_at, spent, note = session.lookup(chat_id, user, loaded_at)
+            session_id, fork_at, spent, skipped, note = session.lookup(chat_id, user, loaded_at)
         except session.NotOwner:
             reason = "this chat was not found"
     log_decision("question", question, "allowed" if reason is None else f"refused: {reason}", user)
@@ -67,11 +67,15 @@ async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer
     )
     message_id = None
     async for message in query(prompt=question, options=options):
+        if isinstance(message, ResultMessage):
+            total = message.total_cost_usd or 0.0
+            # A fork's running total also counts the questions it left behind in the original chat.
+            message.total_cost_usd = total - skipped
         record_steps(turn, message)
         if isinstance(message, AssistantMessage) and not message.parent_tool_use_id:
             message_id = message.uuid
         if isinstance(message, ResultMessage):
-            usage, total = message.usage or {}, message.total_cost_usd or 0.0
+            usage = message.usage or {}
             text = message.result or f"I stopped before finishing ({message.subtype})."
             turn.text = f"{note}\n\n{text}" if note else text
             turn.usage = Usage(
@@ -80,7 +84,9 @@ async def answer(question: str, chat_id: str, user: str) -> AsyncIterator[Answer
                 # A resumed session reports its running total, so take off what earlier questions cost.
                 cost_usd=total - spent + guard_cost,
             )
-            session.save(chat_id, user, loaded_at, message.session_id, total)
-            point = {"session_id": message.session_id, "message_id": message_id, "loaded_at": loaded_at}
+            session.save(chat_id, user, loaded_at, message.session_id, total, skipped)
+            point = {
+                "session_id": message.session_id, "message_id": message_id, "loaded_at": loaded_at, "spent": message.total_cost_usd
+            }
             history.add(chat_id, question, turn, point if message_id else None)
         yield turn
