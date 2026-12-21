@@ -108,14 +108,12 @@ parts work differently:
   answers that are in it. Claude's own total also counts the questions left behind in the
   original chat.
 
-## What masking misses
+## What masking may miss
 
 Customer names, emails and phones are masked in four places: Snowflake masking policies on
 `DIM_CUSTOMER` for the agent's role, the PostToolUse hook (personal columns by name, emails by
 pattern), Snowflake error text, and the decision log. The question check refuses requests for
 contact details before the agent runs. These gaps remain:
 
-- **Phones in free text.** There is no phone pattern, on purpose: formats differ by country, and a
-  loose pattern masks ids and dates. A phone typed into a question lands in the decision log as typed.
-- **Names in free text.** No pattern can tell a name from other text, so a name typed into a
-  question is logged as typed.
+- **Phones in free text (User's own question)** There is no phone pattern, on purpose: formats differ by country, and a loose pattern masks ids and dates. A phone typed into a question lands in the decision log as typed.
+- **Names in free text (User's own question)** No pattern can tell a name from other text, so a name typed into a question is logged as typed.
