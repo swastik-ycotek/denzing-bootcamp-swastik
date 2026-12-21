@@ -9,6 +9,10 @@ default:
 start:
     docker compose up --build
 
+# Ask one question from the command line, through the same run_agent as the chat: `just ask "Net sales last month?"`
+ask question:
+    docker compose run --rm --no-deps app python -m agent.run_agent "{{question}}"
+
 # Stop everything; the warehouse keeps its data
 stop:
     docker compose down
